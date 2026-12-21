@@ -7,8 +7,18 @@ use secp256k1::{Message, Secp256k1, SecretKey};
 
 use crate::helpers::FromExpr;
 use crate::models::casper::v1::deploy_service_client::DeployServiceClient;
-use crate::models::casper::v1::{block_info_response, deploy_response, rho_data_response};
-use crate::models::casper::{BlocksQuery, DataAtNameByBlockQuery, DeployDataProto};
+use crate::models::casper::v1::{
+    block_info_response,
+    deploy_response,
+    find_deploy_response,
+    rho_data_response,
+};
+use crate::models::casper::{
+    BlocksQuery,
+    DataAtNameByBlockQuery,
+    DeployDataProto,
+    FindDeployQuery,
+};
 use crate::models::rhoapi::expr::ExprInstance;
 use crate::models::rhoapi::{Expr, Par};
 use crate::models::{BlockId, DeployData, DeployId, SignedCode, ValidAfter};
@@ -113,7 +123,9 @@ impl WriteNodeClient {
             }
         };
 
-        extract_deploy_id(&deploy_id)
+        let id = extract_deploy_id(&deploy_id)?;
+        tracing::info!(deploy_id = %id, "deploy_signed_contract: deploy accepted by node");
+        Ok(id)
     }
 
     pub async fn get_head_block_index(&mut self) -> anyhow::Result<u64> {
@@ -135,6 +147,26 @@ impl WriteNodeClient {
                     Ok(light_block_info.block_number as _)
                 }
             })
+    }
+
+    pub async fn find_deploy(&mut self, deploy_id: &DeployId) -> anyhow::Result<BlockId> {
+        let deploy_id_bytes = hex::decode(deploy_id.as_ref()).context("invalid deploy_id hex")?;
+
+        let resp = self
+            .deploy_client
+            .find_deploy(FindDeployQuery {
+                deploy_id: deploy_id_bytes.into(),
+            })
+            .await
+            .context("find_deploy grpc error")?
+            .into_inner()
+            .message
+            .context("missing find_deploy response")?;
+
+        match resp {
+            find_deploy_response::Message::BlockInfo(info) => Ok(BlockId::from(info.block_hash)),
+            find_deploy_response::Message::Error(err) => Err(anyhow!("find_deploy error: {err:?}")),
+        }
     }
 
     pub async fn get_channel_value<T>(

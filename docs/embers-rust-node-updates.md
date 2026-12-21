@@ -230,7 +230,7 @@ These packages used `full_deploy()` which returned `BlockId` from propose. Chang
 
 ---
 
-## Active Investigation: Tuplespace Reads Fail After Agent Team Save
+## 9. Peek Workaround — Tuplespace Reads Fail After Agent Team Save
 
 **Symptom:** After saving an agent team (create deploy succeeds, finalization confirmed), all `get`, `list`, and `list_versions` endpoints for agents_teams return 500 with `contract did not return any value`. Agents and OSLFs work fine.
 
@@ -295,3 +295,76 @@ Evidence:
 
 **Files:**
 - `src/blockchain/agents_teams/models.rs` — Graph deserializer unescape
+
+---
+
+## 12. find_deploy for Deploy ID Resolution
+
+**Problem:** After removing `propose()` (update #6), events-sync and state-sync had stubbed `get_channel_value` calls because they no longer had a `BlockId` from propose. They need to resolve `DeployId` → `BlockId` to look up channel data.
+
+**Fix:** Added `WriteNodeClient::find_deploy()` method that calls the gRPC `findDeploy` endpoint to resolve a deploy signature to its containing block's `LightBlockInfo`. Fixed events-sync and state-sync to use `find_deploy` before `get_channel_value`.
+
+**Status:** Fixed. All three workspace crates compile cleanly.
+
+**Files:**
+- `packages/firefly-client/src/write_node_client.rs` — added `find_deploy()` method
+- `packages/events-sync/src/main.rs` — use find_deploy in subscribe_to_firefly
+- `packages/state-sync/src/main.rs` — use find_deploy in download command
+
+---
+
+## 13. Image Compression for F1R3Sky Blob Uploads
+
+**Problem:** When posting agent team results to F1R3Sky (`run-on-firesky`), the DALL-E 3 image (1024x1024 PNG, ~2MB) exceeds the PDS blob upload limit of 976KB: `BlobTooLarge: This file is too large. It is 1.95MB but the maximum size is 976.56KB.`
+
+**Fix:** Added image compression in `upload_blob_from_url()`. When an image exceeds 950KB, it's decoded and re-encoded as JPEG with progressive quality reduction (starting at 85, stepping down by 10 until under limit or quality reaches 20). Added `image` crate dependency with `png` + `jpeg` features.
+
+**Status:** Fixed. Agent replies to F1R3Sky posts now include compressed images.
+
+**Files:**
+- `packages/embers/Cargo.toml` — added `image` dependency
+- `packages/embers/src/domain/common.rs` — `compress_image()` function, updated `upload_blob_from_url()`
+
+---
+
+## 14. BlockFinalised-Only Event Matching
+
+**Problem:** `wait_for_deploy` triggered on `block-created` and `block-added` events, not just `block-finalised`. This caused embers to attempt result retrieval before the block was finalized and the AI execution completed. The explore-deploy would read from the pre-execution state and return empty.
+
+Timeline of the bug:
+- Deploy submitted → `block-created` event arrives ~3 seconds later → `wait_for_deploy` returns true (premature)
+- Embers immediately queries for result → empty (AI hasn't executed yet)
+- `block-finalised` arrives 20+ seconds later (too late)
+
+**Fix:** Changed `event_deploys()` in `models.rs` to only match `F1r3flyEvent::BlockFinalised`, ignoring `BlockCreated` and `BlockAdded`. This ensures `wait_for_deploy` only triggers after the block state is committed and the AI execution result is in the tuplespace.
+
+**Status:** Fixed.
+
+**Files:**
+- `packages/firefly-client/src/models.rs` — `event_deploys()` only matches `BlockFinalised`
+
+---
+
+## 15. Run Finalization Timeout Increased to 2 Minutes
+
+**Problem:** The `deploy_signed_run_agents_team` timeout was 1 minute, but AI execution (GPT-4 + DALL-E 3) plus block finalization takes 60-80 seconds, exceeding the timeout.
+
+**Fix:** Increased `wait_for_deploy` timeout from `Duration::from_mins(1)` to `Duration::from_mins(2)` in `run_agents_team.rs`.
+
+**Status:** Fixed.
+
+**Files:**
+- `packages/embers/src/domain/agents_teams/run_agents_team.rs` — 2-minute timeout
+
+---
+
+## 16. Post Text Truncation for AT Protocol
+
+**Problem:** GPT-4 responses exceeded the AT Protocol 300-grapheme post limit, causing `InvalidRequest: Record/text must not be longer than 300 graphemes` when posting agent replies to F1R3Sky.
+
+**Fix:** Added text truncation after `transform_to_post()` in `run_on_firesky.rs`. If `post.text` exceeds 300 characters, it takes the first 297 characters and appends `...`.
+
+**Status:** Fixed.
+
+**Files:**
+- `packages/embers/src/domain/agents_teams/run_on_firesky.rs` — text truncation

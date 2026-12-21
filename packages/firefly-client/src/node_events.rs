@@ -12,8 +12,13 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 use crate::models::{
-    DeployId, F1r3flyEvent, NodeDeployEvent, WalletAddress, deploy_event_id,
-    deploy_event_wallet_address, event_deploys,
+    DeployId,
+    F1r3flyEvent,
+    NodeDeployEvent,
+    WalletAddress,
+    deploy_event_id,
+    deploy_event_wallet_address,
+    event_deploys,
 };
 
 #[derive(Debug, Clone)]
@@ -26,11 +31,13 @@ pub enum DeployEvent {
 }
 
 type DeploySubscriptions = Arc<DashMap<DeployId, DashMap<Uuid, Arc<Notify>>>>;
+type DeployErrors = Arc<DashMap<DeployId, bool>>;
 type WalletSubscriptions = Arc<DashMap<WalletAddress, broadcast::Sender<DeployEvent>>>;
 
 #[derive(Clone)]
 pub struct NodeEvents {
     deploy_subscriptions: DeploySubscriptions,
+    deploy_errors: DeployErrors,
     wallet_subscriptions: WalletSubscriptions,
 }
 
@@ -39,6 +46,7 @@ impl NodeEvents {
         let url = format!("{url}/ws/events");
         let tx = broadcast::Sender::<F1r3flyEvent>::new(32);
         let deploy_subscriptions = DeploySubscriptions::default();
+        let deploy_errors = DeployErrors::default();
         let wallet_subscriptions = WalletSubscriptions::default();
 
         tokio::spawn({
@@ -80,7 +88,9 @@ impl NodeEvents {
                         //   {"event": "block-finalised", "block-hash": "...", "deploys": [...]}
                         // Unwrap: merge payload fields into the top-level object.
                         if let Some(payload) = envelope.get("payload").cloned() {
-                            if let (Some(top), Some(inner)) = (envelope.as_object_mut(), payload.as_object()) {
+                            if let (Some(top), Some(inner)) =
+                                (envelope.as_object_mut(), payload.as_object())
+                            {
                                 for (k, v) in inner {
                                     top.insert(k.clone(), v.clone());
                                 }
@@ -97,6 +107,14 @@ impl NodeEvents {
                             }
                         };
 
+                        if let Some(deploys) = event_deploys(event.clone()) {
+                            tracing::info!(
+                                "ws block event with {} deploys: {:?}",
+                                deploys.len(),
+                                deploys.iter().map(|d| &d.id).collect::<Vec<_>>()
+                            );
+                        }
+
                         let _ = tx.send(event);
                     }
                 }
@@ -107,6 +125,7 @@ impl NodeEvents {
         tokio::spawn({
             let mut rx = tx.subscribe();
             let deploy_subscriptions = deploy_subscriptions.clone();
+            let deploy_errors = deploy_errors.clone();
             let wallet_subscriptions = wallet_subscriptions.clone();
             async move {
                 loop {
@@ -121,6 +140,7 @@ impl NodeEvents {
 
                     for deploy in deploys {
                         let did = deploy_event_id(&deploy);
+                        deploy_errors.insert(did.clone(), deploy.errored);
                         deploy_subscriptions
                             .remove(&did)
                             .map(|(_, waiters)| waiters)
@@ -129,9 +149,7 @@ impl NodeEvents {
                             .for_each(|(_, w)| w.notify_waiters());
 
                         if let Some(wallet_addr) = deploy_event_wallet_address(&deploy) {
-                            if let Some(subscription) =
-                                wallet_subscriptions.get(&wallet_addr)
-                            {
+                            if let Some(subscription) = wallet_subscriptions.get(&wallet_addr) {
                                 let _ = subscription.send(deploy.into());
                             }
                         }
@@ -143,6 +161,7 @@ impl NodeEvents {
 
         Self {
             deploy_subscriptions,
+            deploy_errors,
             wallet_subscriptions,
         }
     }
@@ -181,6 +200,12 @@ impl NodeEvents {
                 _ = tokio::time::sleep(max_wait) => false,
             }
         }
+    }
+
+    /// Check if a finalized deploy had execution errors.
+    /// Returns None if the deploy hasn't been seen yet.
+    pub fn deploy_errored(&self, deploy_id: &DeployId) -> Option<bool> {
+        self.deploy_errors.get(deploy_id).map(|v| *v)
     }
 
     pub fn subscribe_for_deploys(&self, wallet_address: WalletAddress) -> WalletSubscription {
