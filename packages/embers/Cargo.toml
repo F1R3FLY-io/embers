@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 aes-gcm            = { version = "0.10", features = ["std", "zeroize"] }
 anyhow             = { version = "1.0", features = ["std"] }
-askama             = { version = "0.15" }
+askama             = { version = "0.15", default-features = false, features = ["derive", "std", "urlencode"] }
 atrium-api         = { version = "0.25" }
 atrium-xrpc-client = { version = "0.5", default-features = false, features = ["reqwest"] }
 bon                = { version = "3.8" }
@@ -27,9 +27,10 @@ firefly-client     = { path = "../firefly-client" }
 futures            = { version = "0.3" }
 graphl-parser      = { git = "https://github.com/F1R3FLY-io/graphl-parser", tag = "0.0.40" }
 hex                = { version = "0.4" }
-jsonwebtoken       = { version = "10.3", features = ["rust_crypto"] }
-poem               = { version = "3.1", features = ["anyhow", "compression", "requestid"] }
-poem-openapi       = { version = "5.1", features = ["chrono", "swagger-ui", "websocket"] }
+image              = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+jsonwebtoken       = { version = "10.3", features = ["aws_lc_rs"] }
+poem               = { git = "https://github.com/poem-web/poem.git", rev = "5a3f72f8bfffc937f5e0e6d2a4fdff6b31d214bb", features = ["anyhow", "compression", "requestid"] }
+poem-openapi       = { git = "https://github.com/poem-web/poem.git", rev = "5a3f72f8bfffc937f5e0e6d2a4fdff6b31d214bb", features = ["chrono", "swagger-ui", "websocket"] }
 prost              = { version = "0.14" }
 reqwest            = { version = "0.13", features = ["json"] }
 secp256k1          = { version = "0.31", features = ["hashes", "rand", "serde"] }

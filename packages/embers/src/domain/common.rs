@@ -11,6 +11,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::agents_teams::models::EncryptedMsg;
 
+/// Configuration for observer sync retries. Shared across domain layer.
+#[derive(Debug, Clone)]
+pub struct ObserverSyncConfig {
+    pub max_attempts: u32,
+    pub interval: std::time::Duration,
+    pub finalization_timeout: std::time::Duration,
+    pub read_after_finalize_attempts: u32,
+}
+
 macro_rules! record_trace {
     ($($value:ident),+ $(,)?) => {
         if ::tracing::enabled!(::tracing::Level::TRACE) {
@@ -37,7 +46,7 @@ pub fn prepare_for_signing(
     let contract = DeployDataProto {
         term: code,
         timestamp,
-        phlo_price: 1,
+        phlo_price: firefly_client::models::default_phlo_price(),
         phlo_limit: phlo_limit.map_or(5_000_000, |v| v.0),
         valid_after_block_number: valid_after_block_number as _,
         shard_id: "root".into(),
@@ -79,21 +88,52 @@ where
     serde_json::from_slice(&data).map_err(Into::into)
 }
 
+const MAX_BLOB_SIZE: usize = 950_000;
+
 pub async fn upload_blob_from_url<S>(agent: &Agent<S>, url: &str) -> anyhow::Result<BlobRef>
 where
     S: atrium_api::agent::SessionManager + Send + Sync,
 {
     let resp = reqwest::get(url).await?;
     let bytes = resp.bytes().await?;
-    let blob_ref = agent
-        .api
-        .com
-        .atproto
-        .repo
-        .upload_blob(bytes.to_vec())
-        .await?;
+
+    let upload_bytes = if bytes.len() > MAX_BLOB_SIZE {
+        tracing::info!(
+            "image too large ({} bytes), compressing to JPEG",
+            bytes.len()
+        );
+        compress_image(&bytes)?
+    } else {
+        bytes.to_vec()
+    };
+
+    let blob_ref = agent.api.com.atproto.repo.upload_blob(upload_bytes).await?;
 
     Ok(blob_ref.data.blob)
+}
+
+fn compress_image(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use std::io::Cursor;
+
+    use image::ImageReader;
+
+    let img = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()?
+        .decode()?;
+
+    let mut quality = 85u8;
+    loop {
+        let mut buf = Cursor::new(Vec::new());
+        img.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut buf, quality,
+        ))?;
+        let result = buf.into_inner();
+        if result.len() <= MAX_BLOB_SIZE || quality <= 20 {
+            tracing::info!("compressed to {} bytes (quality={})", result.len(), quality);
+            return Ok(result);
+        }
+        quality -= 10;
+    }
 }
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -133,4 +173,21 @@ pub struct RegistryDeploy {
     pub version: i64,
     pub uri_pub_key: PublicKey,
     pub signature: Vec<u8>,
+}
+
+#[test]
+fn prepared_deploy_uses_node_phlo_price_encoding() {
+    let contract = prepare_for_signing()
+        .code("Nil".to_owned())
+        .valid_after_block_number(42)
+        .timestamp(DateTime::UNIX_EPOCH)
+        .call();
+
+    // The node expects field 15 to contain a 32-byte big-endian amount.
+    let mut expected = [0; 32];
+    expected[31] = 1;
+    let deploy = DeployDataProto::decode(contract.0.as_slice()).unwrap();
+    assert_eq!(deploy.phlo_price.as_ref(), expected);
+    assert_eq!(deploy.valid_after_block_number, 42);
+    assert_eq!(deploy.encode_to_vec(), contract.0);
 }
