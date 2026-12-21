@@ -83,7 +83,6 @@ async fn main() -> anyhow::Result<()> {
                 let agents_teams_service = AgentsTeamsService::bootstrap(
                     write_client.clone(),
                     read_client.clone(),
-                    observer_node_events.clone(),
                     &config.mainnet.service_key,
                     &config.mainnet.agents_teams_env_key,
                     config.aes_encryption_key.into(),

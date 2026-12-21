@@ -46,7 +46,7 @@ pub fn prepare_for_signing(
     let contract = DeployDataProto {
         term: code,
         timestamp,
-        phlo_price: 1,
+        phlo_price: firefly_client::models::default_phlo_price(),
         phlo_limit: phlo_limit.map_or(5_000_000, |v| v.0),
         valid_after_block_number: valid_after_block_number as _,
         shard_id: "root".into(),
@@ -173,4 +173,21 @@ pub struct RegistryDeploy {
     pub version: i64,
     pub uri_pub_key: PublicKey,
     pub signature: Vec<u8>,
+}
+
+#[test]
+fn prepared_deploy_uses_node_phlo_price_encoding() {
+    let contract = prepare_for_signing()
+        .code("Nil".to_owned())
+        .valid_after_block_number(42)
+        .timestamp(DateTime::UNIX_EPOCH)
+        .call();
+
+    // The node expects field 15 to contain a 32-byte big-endian amount.
+    let mut expected = [0; 32];
+    expected[31] = 1;
+    let deploy = DeployDataProto::decode(contract.0.as_slice()).unwrap();
+    assert_eq!(deploy.phlo_price.as_ref(), expected);
+    assert_eq!(deploy.valid_after_block_number, 42);
+    assert_eq!(deploy.encode_to_vec(), contract.0);
 }

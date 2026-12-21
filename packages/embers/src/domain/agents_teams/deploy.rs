@@ -45,9 +45,14 @@ impl AgentsTeamsService {
                 let mut agents_team = None;
                 for attempt in 1..=self.observer_sync.max_attempts {
                     match self.get(address.clone(), id.clone(), version.clone()).await {
-                        Ok(Some(team)) => { agents_team = Some(team); break; }
-                        _ => if attempt < self.observer_sync.max_attempts {
-                            tokio::time::sleep(self.observer_sync.interval).await;
+                        Ok(Some(team)) => {
+                            agents_team = Some(team);
+                            break;
+                        }
+                        _ => {
+                            if attempt < self.observer_sync.max_attempts {
+                                tokio::time::sleep(self.observer_sync.interval).await;
+                            }
                         }
                     }
                 }
@@ -126,28 +131,29 @@ impl AgentsTeamsService {
             .deploy_signed_contract(request.contract)
             .await?;
 
-        if request.system.is_some() {
+        if let Some(system) = request.system {
             // Wait for main deploy to finalize so recordDeploy executes
             // against state that includes the deployed graph.
-            let mut finalized_block = 0u64;
             let deadline = tokio::time::Instant::now() + self.observer_sync.finalization_timeout;
-            loop {
-                if let Ok(Some(info)) = self.read_client.find_deploy_info(&deploy_id).await {
-                    if self.read_client.is_finalized(&info.block_hash).await.unwrap_or(false) {
-                        finalized_block = info.block_number;
-                        break;
-                    }
+            let finalized_block = loop {
+                if let Ok(Some(info)) = self.read_client.find_deploy_info(&deploy_id).await
+                    && self
+                        .read_client
+                        .is_finalized(&info.block_hash)
+                        .await
+                        .unwrap_or(false)
+                {
+                    break info.block_number;
                 }
                 if tokio::time::Instant::now() >= deadline {
                     tracing::warn!("main deploy not finalized, skipping recordDeploy");
                     return Ok(deploy_id);
                 }
                 tokio::time::sleep(self.observer_sync.interval).await;
-            }
+            };
 
             // Extract Rholang code from the pre-signed system contract and
             // re-deploy with correct valid_after using the service key.
-            let system = request.system.unwrap();
             let proto = prost::Message::decode(system.contract.as_slice())
                 .map(|msg: firefly_client::models::casper::DeployDataProto| msg.term);
 

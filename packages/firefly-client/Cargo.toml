@@ -8,7 +8,7 @@ version = "0.1.0"
 
 [dependencies]
 anyhow                = { version = "1.0" }
-askama                = { version = "0.15" }
+askama                = { version = "0.15", default-features = false, features = ["derive", "std", "urlencode"] }
 backon                = { version = "1.6" }
 base64                = { version = "0.22" }
 blake2                = { version = "0.10" }
@@ -19,8 +19,8 @@ crc                   = { version = "3.4" }
 dashmap               = { version = "6.1" }
 derive_more           = { version = "2.1", features = ["full"] }
 digest                = { version = "0.10" }
-f1r3fly-models        = { package = "models", git = "https://github.com/F1R3FLY-io/f1r3node.git", branch = "rust/dev" }
-f1r3fly-shared        = { package = "shared", git = "https://github.com/F1R3FLY-io/f1r3node.git", branch = "rust/dev" }
+f1r3fly-models        = { package = "models", git = "https://github.com/F1R3FLY-io/f1r3node-rust.git", rev = "5b389827a69a77320230ad9a6b01d3089a46dca8" }
+f1r3fly-shared        = { package = "shared", git = "https://github.com/F1R3FLY-io/f1r3node-rust.git", rev = "5b389827a69a77320230ad9a6b01d3089a46dca8" }
 firefly-client-macros = { path = "../firefly-client-macros" }
 futures               = { version = "0.3" }
 hex                   = { version = "0.4" }
@@ -36,9 +36,13 @@ tokio                 = { version = "1.49" }
 tokio-stream          = { version = "0.1", features = ["sync"] }
 tokio-tungstenite     = { version = "0.28" }
 tonic                 = { version = "0.14" }
+tonic-prost           = { version = "0.14" }
 tracing               = { version = "0.1" }
 uuid                  = { version = "1.20", features = ["v7"] }
 zbase32               = { version = "0.1" }
+
+[build-dependencies]
+tonic-prost-build = "0.14"
 
 [lints.clippy]
 cast_possible_wrap    = "allow"

@@ -9,6 +9,7 @@ use derive_more::{AsRef, Display, From, Into};
 use digest::OutputSizeUser;
 use digest::typenum::Unsigned;
 pub use f1r3fly_models::{casper, rhoapi, servicemodelapi};
+use f1r3fly_shared::rust::token_amount::TokenAmount;
 use secp256k1::PublicKey;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use thiserror::Error;
@@ -55,6 +56,11 @@ impl IntoValue for BlockId {
     Deserialize,
 )]
 pub struct DeployId(String);
+
+/// Encode one unit per phlo for both service and user signed deploys.
+pub fn default_phlo_price() -> prost::bytes::Bytes {
+    TokenAmount::from(1).to_wire().to_vec().into()
+}
 
 impl IntoValue for DeployId {
     fn into_value(self) -> Value {

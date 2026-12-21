@@ -87,16 +87,15 @@ impl NodeEvents {
                         // F1r3flyEvent expects fields at the top level (internally tagged):
                         //   {"event": "block-finalised", "block-hash": "...", "deploys": [...]}
                         // Unwrap: merge payload fields into the top-level object.
-                        if let Some(payload) = envelope.get("payload").cloned() {
-                            if let (Some(top), Some(inner)) =
+                        if let Some(payload) = envelope.get("payload").cloned()
+                            && let (Some(top), Some(inner)) =
                                 (envelope.as_object_mut(), payload.as_object())
-                            {
-                                for (k, v) in inner {
-                                    top.insert(k.clone(), v.clone());
-                                }
-                                top.remove("payload");
-                                top.remove("schema-version");
+                        {
+                            for (k, v) in inner {
+                                top.insert(k.clone(), v.clone());
                             }
+                            top.remove("payload");
+                            top.remove("schema-version");
                         }
 
                         let event: F1r3flyEvent = match serde_json::from_value(envelope) {
@@ -148,10 +147,10 @@ impl NodeEvents {
                             .flatten()
                             .for_each(|(_, w)| w.notify_waiters());
 
-                        if let Some(wallet_addr) = deploy_event_wallet_address(&deploy) {
-                            if let Some(subscription) = wallet_subscriptions.get(&wallet_addr) {
-                                let _ = subscription.send(deploy.into());
-                            }
+                        if let Some(wallet_addr) = deploy_event_wallet_address(&deploy)
+                            && let Some(subscription) = wallet_subscriptions.get(&wallet_addr)
+                        {
+                            let _ = subscription.send(deploy.into());
                         }
                     }
                 }

@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::errors::ReadNodeError;
 use crate::models::{DeployId, ReadNodeExpr};
 
-/// Deploy info returned by find_deploy_info.
+/// Deploy info returned by `find_deploy_info`.
 pub struct DeployInfo {
     pub block_hash: String,
     pub block_number: u64,
@@ -91,16 +91,15 @@ impl ReadNodeClient {
     /// Check if a deploy has been included in a block, returning block hash and error status.
     ///
     /// Two-step lookup:
-    /// 1. GET /api/deploy/{id} → returns the block containing the deploy
-    /// 2. GET /api/block/{block_hash} → returns deploys[] with errored flag
+    /// 1. `GET /api/deploy/{id}` returns the block that contains the deploy.
+    /// 2. `GET /api/block/{block_hash}` returns the error flag for each deploy.
     pub async fn find_deploy_info(
         &self,
         deploy_id: &DeployId,
     ) -> Result<Option<DeployInfo>, ReadNodeError> {
         // Step 1: Find which block contains the deploy
-        let block_hash = match self.find_deploy(deploy_id).await? {
-            Some(hash) => hash,
-            None => return Ok(None),
+        let Some(block_hash) = self.find_deploy(deploy_id).await? else {
+            return Ok(None);
         };
 
         // Step 2: Get block details to extract deploy's errored status
@@ -122,7 +121,7 @@ impl ReadNodeClient {
         let data: Value = response.json().await?;
         let block_number = data
             .pointer("/blockInfo/blockNumber")
-            .and_then(|v| v.as_u64())
+            .and_then(Value::as_u64)
             .unwrap_or(0);
 
         // Find our deploy in the block's deploy list by matching the deploy ID (sig)
@@ -138,7 +137,7 @@ impl ReadNodeClient {
                 })
             })
             .and_then(|d| d.get("errored"))
-            .and_then(|v| v.as_bool())
+            .and_then(Value::as_bool)
             .unwrap_or(false);
 
         Ok(Some(DeployInfo {
@@ -187,10 +186,7 @@ impl ReadNodeClient {
             if tokio::time::Instant::now() >= deadline {
                 return Err(ReadNodeError::Api(
                     reqwest::StatusCode::REQUEST_TIMEOUT,
-                    format!(
-                        "observer did not reach block {block_number} within {:?}",
-                        timeout
-                    ),
+                    format!("observer did not reach block {block_number} within {timeout:?}"),
                 ));
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -213,7 +209,7 @@ impl ReadNodeClient {
 
         let data: Value = response.json().await?;
         data.pointer("/blockInfo/blockNumber")
-            .and_then(|v| v.as_u64())
+            .and_then(Value::as_u64)
             .ok_or_else(|| {
                 ReadNodeError::Deserialization(anyhow::anyhow!(
                     "missing blockInfo.blockNumber in last-finalized-block response"

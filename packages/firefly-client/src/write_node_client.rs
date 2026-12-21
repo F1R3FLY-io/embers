@@ -59,7 +59,7 @@ impl WriteNodeClient {
         let mut msg = DeployDataProto {
             term: deploy_data.term,
             timestamp: deploy_data.timestamp.timestamp_millis(),
-            phlo_price: 1,
+            phlo_price: crate::models::default_phlo_price(),
             phlo_limit: deploy_data.phlo_limit as _,
             valid_after_block_number: valid_after_block_number as _,
             shard_id: "root".into(),
@@ -143,6 +143,14 @@ impl WriteNodeClient {
                 block_info_response::Message::Error(err) => {
                     Err(anyhow!("show_main_chain error: {err:?}"))
                 }
+                block_info_response::Message::Pruned(info) => Err(anyhow!(
+                    "show_main_chain: block {} was pruned",
+                    info.block_height
+                )),
+                block_info_response::Message::Unavailable(info) => Err(anyhow!(
+                    "show_main_chain: block {} is unavailable",
+                    info.block_height
+                )),
                 block_info_response::Message::BlockInfo(light_block_info) => {
                     Ok(light_block_info.block_number as _)
                 }
@@ -197,6 +205,12 @@ impl WriteNodeClient {
 
         let payload = match resp {
             rho_data_response::Message::Payload(payload) => payload,
+            rho_data_response::Message::Pruned(info) => {
+                return Err(anyhow!(
+                    "get_data_at_name: state at block {} was pruned",
+                    info.target_block_height
+                ));
+            }
             rho_data_response::Message::Error(err) => {
                 return Err(anyhow!("get_data_at_name error: {err:?}"));
             }

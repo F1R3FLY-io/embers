@@ -70,17 +70,18 @@ impl AgentsTeamsService {
         // Wait for finalization via HTTP polling
         let deadline = tokio::time::Instant::now() + self.observer_sync.finalization_timeout;
         loop {
-            match self.read_client.find_deploy_info(&deploy_id).await {
-                Ok(Some(info)) => {
-                    if self.read_client.is_finalized(&info.block_hash).await.unwrap_or(false) {
-                        if info.errored {
-                            return Err(anyhow!("run deploy errored"));
-                        }
-                        tracing::info!("run deploy finalized at block {}", info.block_number);
-                        break;
-                    }
+            if let Ok(Some(info)) = self.read_client.find_deploy_info(&deploy_id).await
+                && self
+                    .read_client
+                    .is_finalized(&info.block_hash)
+                    .await
+                    .unwrap_or(false)
+            {
+                if info.errored {
+                    return Err(anyhow!("run deploy errored"));
                 }
-                _ => {}
+                tracing::info!("run deploy finalized at block {}", info.block_number);
+                break;
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(anyhow!("run deploy not finalized within timeout"));
@@ -91,7 +92,11 @@ impl AgentsTeamsService {
         // Retry read — observer explore-deploy may lag behind finalized state
         let code = GetAgentsTeamResult { deploy_id }.render()?;
         for attempt in 1..=self.observer_sync.read_after_finalize_attempts {
-            match self.read_client.get_data::<serde_json::Value>(code.clone()).await {
+            match self
+                .read_client
+                .get_data::<serde_json::Value>(code.clone())
+                .await
+            {
                 Ok(result) => return Ok(result),
                 Err(err) => {
                     if attempt >= self.observer_sync.read_after_finalize_attempts {

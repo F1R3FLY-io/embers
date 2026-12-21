@@ -45,11 +45,11 @@ pub struct BootstrapDeploy<'a> {
 
 /// Deploys an init contract and waits for finalization + observer readability.
 ///
-/// Uses HTTP polling (find_deploy + is_finalized) instead of WebSocket events
+/// Uses HTTP polling (`find_deploy` + `is_finalized`) instead of WebSocket events
 /// for reliability. Retries the full deploy cycle up to `config.max_deploy_attempts` times.
 ///
 /// The deploy is idempotent — re-deploying the same init contract against
-/// existing blockchain state is a no-op due to the version check in insert_signed.rho.
+/// existing blockchain state is a no-op due to the version check in `insert_signed.rho`.
 pub async fn deploy_and_await(
     deploy: BootstrapDeploy<'_>,
     config: &BootstrapConfig,
@@ -89,14 +89,8 @@ pub async fn deploy_and_await(
             "deploy submitted"
         );
 
-        match await_deploy_finalization(
-            &deploy_id,
-            read_client,
-            env_uri,
-            service_name,
-            config,
-        )
-        .await
+        match await_deploy_finalization(&deploy_id, read_client, env_uri, service_name, config)
+            .await
         {
             Ok(()) => return Ok(deploy_id),
             Err(err) => {
@@ -110,9 +104,8 @@ pub async fn deploy_and_await(
         }
     }
 
-    Err(last_error.unwrap_or_else(|| {
-        anyhow::anyhow!("[{service_name}] deploy failed after all attempts")
-    }))
+    Err(last_error
+        .unwrap_or_else(|| anyhow::anyhow!("[{service_name}] deploy failed after all attempts")))
 }
 
 /// Waits for a deploy to be included in a finalized block via HTTP polling,
@@ -203,15 +196,11 @@ async fn await_deploy_finalization(
     }
 
     // Phase 3: Verify contract readability on observer
-    tracing::info!(
-        service = service_name,
-        "verifying observer readability"
-    );
+    tracing::info!(service = service_name, "verifying observer readability");
 
     let readability_deadline = tokio::time::Instant::now() + config.observer_poll_timeout;
-    let verification_code = format!(
-        r#"new ret, rl(`rho:registry:lookup`) in {{ rl!(`{env_uri}`, *ret) }}"#
-    );
+    let verification_code =
+        format!(r"new ret, rl(`rho:registry:lookup`) in {{ rl!(`{env_uri}`, *ret) }}");
 
     loop {
         let result: Result<serde_json::Value, _> =

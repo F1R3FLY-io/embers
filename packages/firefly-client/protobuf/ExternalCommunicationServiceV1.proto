@@ -1,0 +1,16 @@
+syntax = "proto3";
+package casper.v1;
+
+import "ServiceError.proto";
+import "ExternalCommunicationServiceCommon.proto";
+
+service ExternalCommunicationService {
+  rpc sendNotification(UpdateNotification) returns (UpdateNotificationResponse) {}
+}
+
+message UpdateNotificationResponse {
+  oneof message {
+    servicemodelapi.ServiceError error = 1;
+    string result                      = 2;
+  }
+}

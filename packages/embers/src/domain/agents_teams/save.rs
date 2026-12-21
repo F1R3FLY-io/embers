@@ -43,11 +43,11 @@ impl AgentsTeamsService {
         // Retries because explore-deploy on observer may lag behind finalized state.
         let mut team_found = false;
         for attempt in 1..=self.observer_sync.max_attempts {
-            if let Ok(teams) = self.list(address.clone()).await {
-                if teams.agents_teams.iter().any(|t| t.id == id) {
-                    team_found = true;
-                    break;
-                }
+            if let Ok(teams) = self.list(address.clone()).await
+                && teams.agents_teams.iter().any(|t| t.id == id)
+            {
+                team_found = true;
+                break;
             }
             if attempt < self.observer_sync.max_attempts {
                 tokio::time::sleep(self.observer_sync.interval).await;

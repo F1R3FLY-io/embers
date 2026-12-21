@@ -43,17 +43,14 @@ impl ServiceApi {
         let deploy_id_typed = deploy_id.into();
 
         // Check if deploy is in a block and get deploy info
-        let info = match read_client.find_deploy_info(&deploy_id_typed).await {
-            Ok(Some(info)) => info,
-            Ok(None) | Err(_) => {
-                return Ok(Json(DeployStatus {
-                    found: false,
-                    block_hash: None,
-                    block_number: None,
-                    finalized: false,
-                    errored: None,
-                }));
-            }
+        let Ok(Some(info)) = read_client.find_deploy_info(&deploy_id_typed).await else {
+            return Ok(Json(DeployStatus {
+                found: false,
+                block_hash: None,
+                block_number: None,
+                finalized: false,
+                errored: None,
+            }));
         };
 
         let finalized = read_client

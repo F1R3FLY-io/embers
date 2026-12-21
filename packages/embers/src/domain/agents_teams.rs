@@ -8,7 +8,7 @@ use firefly_client::errors::ReadNodeError;
 use firefly_client::helpers::insert_signed_signature;
 use firefly_client::models::Uri;
 use firefly_client::rendering::Render;
-use firefly_client::{NodeEvents, ReadNodeClient, WriteNodeClient};
+use firefly_client::{ReadNodeClient, WriteNodeClient};
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
 
 use crate::blockchain;
@@ -34,7 +34,6 @@ pub struct AgentsTeamsService {
     pub service_key: SecretKey,
     pub write_client: WriteNodeClient,
     pub read_client: ReadNodeClient,
-    pub observer_node_events: NodeEvents,
     pub observer_sync: crate::domain::common::ObserverSyncConfig,
     pub aes_encryption_key: Key<Aes256Gcm>,
     pub firesky_accounts: Arc<DashMap<Uri, FireskyCredentials>>,
@@ -63,7 +62,6 @@ impl AgentsTeamsService {
     pub async fn bootstrap(
         mut write_client: WriteNodeClient,
         read_client: ReadNodeClient,
-        observer_node_events: NodeEvents,
         deployer_key: &SecretKey,
         env_key: &SecretKey,
         aes_encryption_key: Key<Aes256Gcm>,
@@ -144,10 +142,9 @@ impl AgentsTeamsService {
 
         Ok(Self {
             uri: env_uri,
-            service_key: deployer_key.clone(),
+            service_key: *deployer_key,
             write_client,
             read_client,
-            observer_node_events,
             observer_sync: observer_sync_config.clone(),
             aes_encryption_key,
             firesky_accounts: Arc::new(firesky_accounts),

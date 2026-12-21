@@ -57,11 +57,21 @@ pub struct Config {
     pub read_after_finalize_attempts: u32,
 }
 
-fn default_bootstrap_timeout() -> u64 { 120 }
-fn default_observer_sync_attempts() -> u32 { 15 }
-fn default_observer_sync_interval_secs() -> u64 { 2 }
-fn default_deploy_finalization_timeout_secs() -> u64 { 120 }
-fn default_read_after_finalize_attempts() -> u32 { 15 }
+const fn default_bootstrap_timeout() -> u64 {
+    120
+}
+const fn default_observer_sync_attempts() -> u32 {
+    15
+}
+const fn default_observer_sync_interval_secs() -> u64 {
+    2
+}
+const fn default_deploy_finalization_timeout_secs() -> u64 {
+    120
+}
+const fn default_read_after_finalize_attempts() -> u32 {
+    15
+}
 
 pub fn collect_config() -> anyhow::Result<Config> {
     Figment::new()

@@ -106,31 +106,13 @@ The node handler (`node/src/rust/web/shared_handlers.rs:137`) uses axum's `Json<
 
 **Problem:** Embers maintained its own copy of 10 protobuf files and compiled them locally via `build.rs`. These had already drifted from the node's canonical versions (RhoTypes.proto: 11K vs 13K, DeployServiceCommon.proto: 5.8K vs 6.6K). Hand-written WebSocket event types (`NodeEvent`, `BlockEventDeploy`) also diverged — `deployer` was typed as `secp256k1::PublicKey` but the node sends a hex string, causing all `block-finalised` events to silently fail deserialization. This was the root cause of the frontend timeout on save/create operations.
 
-**Fix:** Replaced local proto compilation and hand-written event types with git dependencies on the node's crates, matching how `rust-client` does it:
+**Fix**  The client uses the `models` and `shared` crates from the same revision of `F1R3FLY-io/f1r3node-rust`.
+The [client manifest](../packages/firefly-client/Cargo.toml) pins both dependencies.
 
-```toml
-f1r3fly-models = { package = "models", git = "https://github.com/F1R3FLY-io/f1r3node.git", branch = "rust/dev" }
-f1r3fly-shared = { package = "shared", git = "https://github.com/F1R3FLY-io/f1r3node.git", branch = "rust/dev" }
-```
-
-Changes:
-- Proto modules (`casper`, `rhoapi`, `servicemodelapi`) are now re-exported from `f1r3fly_models`
-- WebSocket event types (`F1r3flyEvent`, `NodeDeployEvent`) come from `f1r3fly_shared`
-- `deployer` field is now `String` (matching the node), parsed to `PublicKey` only when needed for wallet address routing
-- `ByteString` type conversions added in `write_node_client.rs` (proto types changed from `Vec<u8>`)
-- Added `rust-toolchain.toml` (nightly-2026-02-09) to match node's toolchain requirement
-- Deleted `build.rs` and `protobuf/` directory (10 proto files + external deps)
-- Removed `tonic-prost` and `tonic-prost-build` dependencies
-
-**Status:** Fixed. All three workspace crates (`firefly-client`, `embers`, `events-sync`) compile cleanly.
-
-**Files:**
-- `packages/firefly-client/Cargo.toml` — added f1r3fly-models/shared, removed build deps
-- `packages/firefly-client/src/models.rs` — re-exports from f1r3fly crates, adapter functions
-- `packages/firefly-client/src/node_events.rs` — uses F1r3flyEvent, new deploy routing
-- `packages/firefly-client/src/write_node_client.rs` — ByteString conversions
-- `rust-toolchain.toml` — nightly toolchain
-- Deleted: `packages/firefly-client/build.rs`, `packages/firefly-client/protobuf/`
+- The client re-exports `casper`, `rhoapi`, and `servicemodelapi` from `f1r3fly_models`.
+- WebSocket events use `F1r3flyEvent` and `DeployEvent` from `f1r3fly_shared`. Wallet routing decodes the hex deployer key.
+- Both signing paths encode the phlo price with the node's `TokenAmount`. The node expects 32 bytes in field 15. Older nodes that expect an integer in field 7 need the earlier client.
+- The node no longer defines the notification callback that `events-sync` serves. The client builds only that service and its messages from the local protobuf files.
 
 ---
 
