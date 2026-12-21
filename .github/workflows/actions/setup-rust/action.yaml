@@ -8,6 +8,8 @@ runs:
       with:
         toolchain: nightly, stable
         components: rustfmt, clippy
+        # gxhash requires AES and SSE2 on the x86-64 Ubuntu runners.
+        rustflags: "-D warnings -C target-feature=+aes,+sse2"
         cache: true
 
     - name: Cache cargo tools
