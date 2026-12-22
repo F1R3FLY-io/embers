@@ -1,58 +1,71 @@
-# Embers Application Setup Guide
+# Run Embers
 
-This guide provides the necessary steps to set up and run the complete Embers application stack, which includes the f1r3fly clusters, the Embers backend, and the Embers frontend.
+Use disposable networks for development. Startup can deploy contracts and propose blocks.
+Keep credentials and environment files outside version control.
+Use the [workspace guide](../README.md#rust-checks) to prepare a local Rust build.
 
-We recommend using Docker to run each component of the application. All required images are available from the [f1r3flyio organization on Docker Hub](https://hub.docker.com/u/f1r3flyio).
+## Local node clusters
 
-## 1. Prerequisites: f1r3fly Clusters (Mainnet & Testnet)
+The [Compose file](../docker/docker-compose.yaml) starts separate mainnet and testnet clusters using the [Scala node image](https://hub.docker.com/r/f1r3flyindustries/f1r3fly-scala-node).
+Each cluster has a validator and a read node.
+The optional `state-sync` and `multiple-networks` profiles start additional services.
+The default stack does not start the Embers API.
 
-Before running the backend or frontend, you need to have two separate `f1r3fly` clusters up and running: one for `mainnet` and one for `testnet`.
+1. Obtain `docker/.env` from the development network operator. This file is outside version control.
+2. From the repository root, validate the configuration without printing environment values.
 
-- **Cluster Composition**: Each cluster must have a minimum of one validator node and one observer node.
-- **Setup using Docker**: You can run each f1r3fly node using the [**official Docker image**](https://hub.docker.com/r/f1r3flyindustries/f1r3fly-scala-node).
+   ```sh
+   docker compose --file docker/docker-compose.yaml --project-name embers config --quiet
+   ```
 
-## 2. Running the Backend (Embers)
+3. Check that no other session uses the Compose project `embers`. The start task recreates containers.
+4. Run `cargo make docker-up`.
+5. Wait for both validators and both observers to become available.
+6. In another terminal at the repository root, run `cargo make embers run`.
 
-The backend service for the application is called `embers`.
+The [local run task](../packages/embers/Makefile.toml) uses development settings and listens on IPv6 loopback at port 8080.
+The [Python client fixture](../packages/embers/tests/conftest.py) uses the same address.
+Check readiness with `curl --fail 'http://[::1]:8080/api/service/ready'`.
+Open `/swagger-ui/index.html` on the API server to inspect the routes.
 
-1.  **Set Environment Variables**: Create a file named `embers.env` to store your environment variables. This will make it easier to pass them to the Docker container.
+After testing, stop the API. Run `cargo make docker-down` from the repository root to stop the local clusters.
 
-    **`embers.env` file:**
+## Backend container
 
-    ```
-    # Mainnet Cluster Configuration
-    EMBERS__MAINNET__DEPLOY_SERVICE_URL="<deploy service url for mainnet validator>"
-    EMBERS__MAINNET__PROPOSE_SERVICE_URL="<propose service url for mainnet validator>"
-    EMBERS__MAINNET__READ_NODE_URL="<url to resp api of mainnet observer>"
-    EMBERS__MAINNET__SERVICE_KEY="<private key of wallet with funds>"
+For a separate deployment, provide two networks and an environment file outside the checkout.
+The [Embers images](https://hub.docker.com/u/f1r3flyio) include the backend and frontend.
+Use addresses that the container can reach. Container loopback refers to the container itself.
 
-    # Testnet Cluster Configuration
-    EMBERS__TESTNET__DEPLOY_SERVICE_URL="<deploy service url for testnet validator>"
-    EMBERS__TESTNET__PROPOSE_SERVICE_URL="<propose service url for testnet validator>"
-    EMBERS__TESTNET__READ_NODE_URL="<url to resp api of testnet observer>"
-    EMBERS__TESTNET__SERVICE_KEY="<private key of wallet with funds>"
-    ```
+The [configuration loader](../packages/embers/src/configuration.rs) reads the prefix `EMBERS__` and separates nested fields with `__`.
+For example, the mainnet observer HTTP setting is `EMBERS__MAINNET__OBSERVER_URL`.
+The [backend image](../docker/embers.dockerfile) sets the listen address, port 3000 and log level.
 
-2.  **Run the Service with Docker**: Once the environment file is created, start the `embers` backend service using Docker.
+| Prefix | Required fields after the prefix |
+| --- | --- |
+| `EMBERS__` | `ADDRESS`, `PORT`, `LOG_LEVEL`, `AES_ENCRYPTION_KEY` |
+| Both `EMBERS__MAINNET__` and `EMBERS__TESTNET__` | `DEPLOY_SERVICE_URL`, `PROPOSE_SERVICE_URL`, `VALIDATOR_WS_API_URL`, `OBSERVER_URL`, `OBSERVER_WS_API_URL`, `SERVICE_KEY` |
+| `EMBERS__MAINNET__` only | `WALLETS_ENV_KEY`, `AGENTS_ENV_KEY`, `AGENTS_TEAMS_ENV_KEY`, `OSLFS_ENV_KEY` |
+| `EMBERS__TESTNET__` only | `ENV_KEY` |
 
-    ```bash
-    # Expose the backend on port 3000 (or your desired port)
-    docker run --env-file ./embers.env -p 3000:3000 f1r3flyio/embers:latest
-    ```
+Supply a hex-encoded 32-byte encryption key.
+Use the validator for deploy and propose requests. Provide separate validator and observer WebSocket URLs.
+Set `EMBERS_ENV_FILE` in your shell to the path of the private environment file.
 
-## 3. Running the Frontend (embers-frontend)
+```sh
+docker run --env-file "$EMBERS_ENV_FILE" -p 3000:3000 f1r3flyio/embers:latest
+```
 
-The frontend for the application is `embers-frontend`.
+Check the [readiness endpoint](../packages/embers/src/api/service/endpoints.rs) at `/api/service/ready`.
+The [server](../packages/embers/src/main.rs) also exposes the schema at `/swagger-ui/openapi.json`.
 
-1.  **Set Environment Variable**: The frontend needs the `API_URL` to connect to the `embers` backend.
+## Frontend container
 
-2.  **Run the Application with Docker**: Launch the frontend application using the official Docker image. Remember to map the container's port to a port on your host machine to make it accessible in your browser.
+Set `API_URL` to the backend URL that the browser can reach.
+This example assumes that the browser runs on the Docker host.
 
-    ```bash
-    # Example: run frontend on port 8080, connecting to a backend on localhost:3000
-    docker run -p 8080:80 \
-      -e API_URL="http://<backend_public_ip>:3000" \
-      f1r3flyio/embers-frontend:latest
-    ```
+```sh
+docker run -p 8080:80 -e API_URL=http://localhost:3000 f1r3flyio/embers-frontend:latest
+```
 
-    You can now access the frontend by navigating to `http://localhost:8080` in your web browser.
+Open `http://localhost:8080` in the browser.
+Stop any local API that already uses port 8080 before starting this container.
